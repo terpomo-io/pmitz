@@ -110,6 +110,7 @@ These are the modules of Pmitz's Java client — the first official implementati
 | `remoteserver` | Standalone Spring Boot REST API server |
 | `spring-boot-starter-remoteserver` | Embeddable Spring Boot starter for remote mode |
 | `remoteclient` | HTTP client for remote server |
+| `usage-sharing` | Optional, off by default: shares anonymous usage counts with the maintainers (see [Usage sharing](#usage-sharing)) |
 | `examples` | Sample applications |
 
 ---
@@ -592,6 +593,213 @@ SubscriptionVerifierBuilder
 
     .build();
 ```
+
+---
+
+## Usage sharing
+
+Usage sharing lets whoever runs Pmitz share anonymous usage counts with Terpomo, the maintainers of Pmitz, so that
+they can see how many installations exist and which operations are used.
+
+**It is off by default.** Nothing is counted, stored or sent unless you turn it on, and you can turn it off again at
+any time.
+
+### What is sent
+
+When usage sharing is on, Pmitz sends one small report per hour (the interval is configurable). This is a complete
+report:
+
+```json
+{
+  "schema": 1,
+  "installationId": "5d7c1c1e-0f5b-4f0e-9b1a-3c2d4e5f6a7b",
+  "replicaId": "36e5776c-8b16-4ea6-836b-5e4a88a17a64",
+  "sequence": 1,
+  "windowStart": "2026-12-09T10:00:00Z",
+  "windowEnd": "2026-12-09T11:00:00Z",
+  "product": { "name": "pmitz-remoteserver", "version": "0.10.0" },
+  "deployment": "docker",
+  "runtime": { "java": "17", "os": "Linux" },
+  "link": null,
+  "workspace": null,
+  "account": null,
+  "state": { "products": 3, "features": 12, "plans": 7, "subscriptions": 120 },
+  "counts": {
+    "entitlement_check.allowed": 100, "entitlement_check.denied": 3,
+    "limit_check.within": 40, "limit_check.exceeded": 2,
+    "usage_recorded.ok": 55, "usage_recorded.limit_exceeded": 1,
+    "usage_reduced.ok": 2, "usage_read.ok": 30,
+    "product_created.ok": 1,
+    "subscription_created.ok": 4, "subscription_status_changed.ok": 1
+  }
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `installationId` | A random UUID created once for the installation (see [Installation ID](#installation-id-and-replicas)) |
+| `replicaId` | A random UUID created each time a Pmitz process starts |
+| `sequence` | Report number of that process, starting at 1. A report that is sent again keeps its number, so the receiver can ignore duplicates |
+| `windowStart`, `windowEnd` | The period the counts cover (UTC) |
+| `product` | `pmitz-remoteserver` or `pmitz-embedded`, and the Pmitz version |
+| `deployment` | `docker` (the published image), `server` (the remote server run another way) or `embedded` (the libraries inside your application) |
+| `runtime` | The Java feature version and the operating system name |
+| `link`, `workspace`, `account` | Optional labels that **you** type; `null` when you set nothing |
+| `state` | Current number of products, features, plans and subscriptions. A number that cannot be read cheaply is left out |
+| `counts` | How many times each operation ended with each outcome since the previous report. Counters at zero are left out |
+
+The possible counters are: `entitlement_check.allowed`, `entitlement_check.denied`, `entitlement_check.error`,
+`limit_check.within`, `limit_check.exceeded`, `limit_check.not_allowed`, `limit_check.error`, `usage_recorded.ok`,
+`usage_recorded.limit_exceeded`, `usage_recorded.error`, `usage_reduced.ok`, `usage_reduced.error`, `usage_read.ok`,
+`usage_read.error`, `product_created.ok`, `product_created.error`, `product_removed.ok`, `subscription_created.ok`,
+`subscription_created.error` and `subscription_status_changed.ok`.
+
+### What is never sent
+
+No customer data. A report never contains subscription IDs, user IDs, group IDs, product IDs, feature IDs, plan
+names, limit names, API keys, URLs, host names, IP addresses or MAC addresses. The installation ID is random; it is
+not derived from anything on your machine. The list of counters is fixed in the code, so an identifier of your
+application cannot become a counter name.
+
+### Turn it on: Docker
+
+Set one environment variable on the `pmitz` container:
+
+```bash
+docker run -d \
+  -e PMITZ_USAGE_SHARING_ENABLED=true \
+  ... \
+  terpomo/pmitz-remoteserver:0.10.0
+```
+
+With the root `docker-compose.yml`, put `PMITZ_USAGE_SHARING_ENABLED=true` in your `.env` file. At start-up the
+server logs one line that says whether usage sharing is on or off, what it sends, where, and how to change it.
+
+| Property | Environment variable | Default | Meaning |
+|---|---|---|---|
+| `pmitz.usage-sharing.enabled` | `PMITZ_USAGE_SHARING_ENABLED` | `false` | Turns usage sharing on |
+| `pmitz.usage-sharing.endpoint` | `PMITZ_USAGE_SHARING_ENDPOINT` | `https://pmitz-usage.web.app/usage/v1/reports` | Where reports are posted. `none` sends nothing over the network |
+| `pmitz.usage-sharing.interval` | `PMITZ_USAGE_SHARING_INTERVAL` | `1h` | Time between two reports (one minute at least) |
+| `pmitz.usage-sharing.export-file` | `PMITZ_USAGE_SHARING_EXPORT_FILE` | none | File to which every report is appended |
+| `pmitz.usage-sharing.installation-id` | `PMITZ_USAGE_SHARING_INSTALLATION_ID` | none | An installation ID (a UUID) that you choose yourself |
+| `pmitz.usage-sharing.installation-id-file` | `PMITZ_USAGE_SHARING_INSTALLATION_ID_FILE` | none | File that keeps the installation ID, instead of the database |
+| `pmitz.usage-sharing.link` | `PMITZ_USAGE_SHARING_LINK` | none | Sandbox ID to link this installation to |
+| `pmitz.usage-sharing.workspace` | `PMITZ_USAGE_SHARING_WORKSPACE` | none | Free-text label for this installation |
+| `pmitz.usage-sharing.account` | `PMITZ_USAGE_SHARING_ACCOUNT` | none | Free-text account name, for example a GitHub login |
+
+The same properties work when you embed `spring-boot-starter-remoteserver` in your own Spring Boot application.
+
+### Turn it on: embedded Java
+
+Add the `pmitz-usage-sharing` module next to `pmitz-all`:
+
+```groovy
+implementation 'io.terpomo.pmitz:pmitz-all:0.10.0'
+implementation 'io.terpomo.pmitz:pmitz-usage-sharing:0.10.0'
+```
+
+Build one `UsageSharing` instance for the application, then wrap the Pmitz objects you already build with
+`UsageCounting`. The wrapped objects behave exactly like the originals and add one to a counter per call.
+
+```java
+UsageSharing usageSharing = UsageSharing.builder()
+    .enabled(true)                      // off unless you call this
+    .dataSource(dataSource, "dbo")      // keeps the installation ID next to the Pmitz tables
+    .workspace("checkout team")         // optional
+    .build()
+    .start();
+
+UsageCounting counting = UsageCounting.of(usageSharing);
+
+ProductRepository products = counting.count(productRepo);
+LimitVerifier limitVerifier = counting.count(LimitVerifierBuilder.of(products)
+    .withDefaultLimitRuleResolver()
+    .withJdbcUsageRepository(dataSource, "dbo", "usage")
+    .build());
+SubscriptionRepository subscriptions = counting.count(subscriptionRepo);
+SubscriptionVerifier subscriptionVerifier = counting.count(SubscriptionVerifierBuilder
+    .withSubscriptionRepository(subscriptions)
+    .withDefaultSubscriptionFeatureManager(products)
+    .build());
+FeatureUsageTracker tracker = counting.count(
+    FeatureUsageTracker.Builder.build(limitVerifier, subscriptionVerifier));
+```
+
+You may wrap everything: when a wrapped `FeatureUsageTracker` calls a wrapped verifier, only the call your application
+made is counted. Wrapping a `ProductRepository` also reports the number of products, features and plans. To report
+the number of subscriptions, register how to read it:
+`usageSharing.registerState(UsageState.SUBSCRIPTIONS, () -> countMySubscriptions())`.
+
+The builder has the same settings as the server: `endpoint`, `interval`, `exportFile`, `installationId`,
+`installationIdFile`, `link`, `workspace` and `account`. Reports are sent from one background daemon thread; a network
+problem never reaches your code and is logged once as a warning, then at debug level. Call `usageSharing.close()` when
+the application stops (a JVM shutdown hook does it otherwise) to send what was counted since the last report.
+
+If you do not build a `UsageSharing` instance, or build it without `enabled(true)`, nothing changes for your
+application: `UsageCounting` returns the objects you give it, unwrapped.
+
+### Installation ID and replicas
+
+The installation ID is a random UUID. Pmitz looks for it in this order and uses the first place you configured:
+
+1. `installation-id`: the ID you set yourself.
+2. `installation-id-file`: a file. Pmitz creates it with a random UUID when it is missing. Replicas that share the
+   file (a shared volume) share the ID.
+3. The database: a table with one row, `usage_sharing_installation`, in the schema of the other Pmitz tables. Pmitz
+   creates the table when it is missing (the remote server also creates it with its database migrations). This is
+   what the remote server uses unless you set one of the two settings above.
+
+All replicas that use the same database report the same installation ID, also when they start at the same moment:
+the row has a fixed key, so the database keeps the ID of one replica and the others read it. The ID survives restarts
+as long as the database (or the file) does. Each process adds its own `replicaId`, so the number of replicas can be
+seen without counting an installation twice.
+
+An application without a database, without a file and without an explicit ID has nowhere to keep the ID. Usage
+sharing then logs a warning and stays off.
+
+### Isolated networks: export to a file
+
+Set `export-file` and every report is also appended to that file as one line of JSON, the same JSON that is posted.
+Set `endpoint` to `none` to write the file only:
+
+```bash
+-e PMITZ_USAGE_SHARING_ENABLED=true \
+-e PMITZ_USAGE_SHARING_ENDPOINT=none \
+-e PMITZ_USAGE_SHARING_EXPORT_FILE=/app/usage/pmitz-usage.jsonl \
+-v pmitz_usage:/app/usage
+```
+
+You can read the file, check what it contains, and send it to <contact@terpomosoft.com> by hand whenever you like.
+The directory must be writable by the `pmitz` user of the container.
+
+### Link an installation to a sandbox, a workspace or an account
+
+These three labels are optional and are sent exactly as you type them:
+
+- `link`: the ID of a Pmitz sandbox you used before installing. It is the 12-character part of the sandbox's REST
+  address: for `https://pmitz-mcp.web.app/sandbox/abc123def456` the ID is `abc123def456`.
+- `workspace`: any label that tells your installations apart, for example `staging` or `checkout team`.
+- `account`: an account name, for example your GitHub login, if you want the maintainers to know who you are.
+
+```bash
+-e PMITZ_USAGE_SHARING_LINK=abc123def456 \
+-e PMITZ_USAGE_SHARING_WORKSPACE=staging \
+-e PMITZ_USAGE_SHARING_ACCOUNT=octocat
+```
+
+### Turn it off
+
+Remove `PMITZ_USAGE_SHARING_ENABLED` or set it to `false` (`pmitz.usage-sharing.enabled=false`) and restart. In
+embedded Java, remove `enabled(true)` or pass `false`. Nothing is sent from then on. You may also drop the
+`usage_sharing_installation` table or delete the installation ID file; a new random ID is created if you turn usage
+sharing on again.
+
+### Delivery details
+
+A report that cannot be delivered is kept in memory and sent again with the next one, with the same `replicaId` and
+`sequence`. At most 168 undelivered reports are kept; beyond that the oldest are dropped. A report the receiver
+refuses (an HTTP 4xx answer other than 408 and 429) is dropped. Undelivered reports are lost when the process stops,
+unless an export file is configured.
 
 ---
 

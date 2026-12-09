@@ -22,6 +22,7 @@ This compose file:
 - starts PostgreSQL alongside the server
 - activates the `postgresql` Spring profile
 - reads `PMITZ_API_KEY`, `POSTGRES_DB`, `POSTGRES_USER`, and `POSTGRES_PASSWORD` from your shell or `.env` file
+- leaves [usage sharing](#usage-sharing) off unless `PMITZ_USAGE_SHARING_ENABLED=true` is set
 
 ## Run Against an Existing PostgreSQL Database
 
@@ -90,6 +91,95 @@ EOF
 
 docker compose up -d
 ```
+
+## Usage sharing
+
+Usage sharing lets you share anonymous usage counts with Terpomo, the maintainers of Pmitz. **It is off by default**:
+the server sends nothing unless you turn it on.
+
+Turn it on with one environment variable:
+
+```bash
+# docker run
+-e PMITZ_USAGE_SHARING_ENABLED=true
+
+# docker compose: in your .env file
+PMITZ_USAGE_SHARING_ENABLED=true
+```
+
+When it is on, the server posts one small report per hour to `https://pmitz-usage.web.app/usage/v1/reports`:
+
+```json
+{
+  "schema": 1,
+  "installationId": "5d7c1c1e-0f5b-4f0e-9b1a-3c2d4e5f6a7b",
+  "replicaId": "36e5776c-8b16-4ea6-836b-5e4a88a17a64",
+  "sequence": 1,
+  "windowStart": "2026-12-09T10:00:00Z",
+  "windowEnd": "2026-12-09T11:00:00Z",
+  "product": { "name": "pmitz-remoteserver", "version": "0.10.0" },
+  "deployment": "docker",
+  "runtime": { "java": "17", "os": "Linux" },
+  "link": null,
+  "workspace": null,
+  "account": null,
+  "state": { "products": 3, "features": 12, "plans": 7, "subscriptions": 120 },
+  "counts": {
+    "entitlement_check.allowed": 100, "entitlement_check.denied": 3,
+    "limit_check.within": 40, "limit_check.exceeded": 2,
+    "usage_recorded.ok": 55, "usage_recorded.limit_exceeded": 1,
+    "usage_reduced.ok": 2, "usage_read.ok": 30,
+    "product_created.ok": 1,
+    "subscription_created.ok": 4, "subscription_status_changed.ok": 1
+  }
+}
+```
+
+It contains counts of operations, the Pmitz and Java versions, the operating system name, a random installation ID,
+a random ID per container start, and the optional labels you set. It never contains customer data: no subscription,
+user, group, product or feature IDs, no plan or limit names, no API keys, no URLs, no host names.
+
+At start-up the server logs one line that says whether usage sharing is on or off, what it sends, where, and how to
+change it.
+
+| Environment variable | Default | Meaning |
+|---|---|---|
+| `PMITZ_USAGE_SHARING_ENABLED` | `false` | Turns usage sharing on |
+| `PMITZ_USAGE_SHARING_ENDPOINT` | `https://pmitz-usage.web.app/usage/v1/reports` | Where reports are posted. `none` sends nothing over the network |
+| `PMITZ_USAGE_SHARING_INTERVAL` | `1h` | Time between two reports (one minute at least) |
+| `PMITZ_USAGE_SHARING_EXPORT_FILE` | none | File to which every report is appended as one line of JSON |
+| `PMITZ_USAGE_SHARING_INSTALLATION_ID` | none | An installation ID (a UUID) that you choose yourself |
+| `PMITZ_USAGE_SHARING_INSTALLATION_ID_FILE` | none | File that keeps the installation ID, instead of the database |
+| `PMITZ_USAGE_SHARING_LINK` | none | ID of a Pmitz sandbox to link this installation to |
+| `PMITZ_USAGE_SHARING_WORKSPACE` | none | Free-text label for this installation |
+| `PMITZ_USAGE_SHARING_ACCOUNT` | none | Free-text account name, for example a GitHub login |
+
+**Several replicas.** The installation ID is a random UUID kept in the one-row table `dbo.usage_sharing_installation`
+of the server's database, so all containers that use the same database report the same installation, also when they
+start together, and the ID survives restarts.
+
+**Isolated networks.** Write the reports to a file instead of sending them, then send the file by hand when you want:
+
+```bash
+docker run -d \
+  -e PMITZ_USAGE_SHARING_ENABLED=true \
+  -e PMITZ_USAGE_SHARING_ENDPOINT=none \
+  -e PMITZ_USAGE_SHARING_EXPORT_FILE=/app/usage/pmitz-usage.jsonl \
+  -v pmitz_usage:/app/usage \
+  ... \
+  terpomo/pmitz-remoteserver:0.10.0
+```
+
+The directory must be writable by the `pmitz` user of the container.
+
+**Link to a sandbox, a workspace or an account.** Set `PMITZ_USAGE_SHARING_LINK` to the ID of a sandbox you used (the
+12-character part of its REST address `https://pmitz-mcp.web.app/sandbox/<id>`), `PMITZ_USAGE_SHARING_WORKSPACE` to a
+label of your choice, or `PMITZ_USAGE_SHARING_ACCOUNT` to an account name such as your GitHub login. All three are
+optional and sent exactly as you type them.
+
+**Turn it off.** Remove `PMITZ_USAGE_SHARING_ENABLED` or set it to `false`, then restart the container.
+
+The [User Guide](USERGUIDE.md#usage-sharing) describes every field of the report and the embedded Java setup.
 
 ## API Examples
 
