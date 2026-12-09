@@ -1,0 +1,27 @@
+plugins {
+    id 'java'
+}
+
+dependencies {
+    implementation libs.slf4jApi
+
+    testImplementation libs.junitJuniper
+    testRuntimeOnly libs.junitPlatformLauncher
+
+    testImplementation libs.assertj.core
+    testImplementation libs.jackson.databind
+    testImplementation libs.h2database.h2
+    testImplementation libs.logbackClassic
+}
+
+processResources {
+    def pmitzVersion = rootProject.version.toString()
+    inputs.property('pmitzVersion', pmitzVersion)
+    filesMatching('pmitz-usage-sharing.properties') {
+        expand(pmitzVersion: pmitzVersion)
+    }
+}
+
+test {
+    useJUnitPlatform()
+}

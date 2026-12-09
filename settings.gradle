@@ -2,6 +2,7 @@ rootProject.name = 'pmitz'
 include 'core',
         'limits',
         'subscriptions',
+        'usage-sharing',
         'all',
         'remoteserver',
         'spring-boot-starter-remoteserver',
