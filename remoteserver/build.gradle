@@ -45,6 +45,10 @@ dependencies {
     implementation 'com.h2database:h2'
     implementation libs.postgresql
 
+    testImplementation project(':all')
+    testImplementation project(':core')
+    testImplementation project(':subscriptions')
+    testImplementation project(':usage-sharing')
     testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
     testImplementation 'org.springframework.security:spring-security-test'
     testImplementation 'org.springframework.boot:spring-boot-starter-flyway-test'

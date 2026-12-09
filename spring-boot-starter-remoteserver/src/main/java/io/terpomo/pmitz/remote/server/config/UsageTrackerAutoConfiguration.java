@@ -24,6 +24,7 @@ import org.springframework.context.annotation.Bean;
 
 import io.terpomo.pmitz.all.usage.tracker.FeatureUsageTracker;
 import io.terpomo.pmitz.all.usage.tracker.impl.FeatureUsageTrackerImpl;
+import io.terpomo.pmitz.all.usagesharing.UsageCounting;
 import io.terpomo.pmitz.core.repository.product.ProductRepository;
 import io.terpomo.pmitz.core.repository.product.inmemory.InMemoryProductRepository;
 import io.terpomo.pmitz.core.subscriptions.SubscriptionRepository;
@@ -36,29 +37,29 @@ import io.terpomo.pmitz.subscriptions.SubscriptionFeatureManager;
 import io.terpomo.pmitz.subscriptions.SubscriptionVerifierImpl;
 import io.terpomo.pmitz.subscriptions.jdbc.JDBCSubscriptionRepository;
 
-@AutoConfiguration
+@AutoConfiguration(after = UsageSharingAutoConfiguration.class)
 @EnableConfigurationProperties(RelationalDBConfigProperties.class)
 public class UsageTrackerAutoConfiguration {
 
 	@Bean
-	ProductRepository productRepository() {
-		return new InMemoryProductRepository();
+	ProductRepository productRepository(UsageCounting usageCounting) {
+		return usageCounting.count(new InMemoryProductRepository());
 	}
 
 	@Bean
 	LimitVerifier limitVerifier(ProductRepository productRepo, DataSource dataSource,
-			RelationalDBConfigProperties dbConfig) {
+			RelationalDBConfigProperties dbConfig, UsageCounting usageCounting) {
 		var userLimitRepository = UserLimitRepository.builder().jdbcRepository(dataSource, dbConfig.schemaName(), dbConfig.userLimitTableName());
-		return LimitVerifierBuilder.of(productRepo)
+		return usageCounting.count(LimitVerifierBuilder.of(productRepo)
 				.withUserLimitRepository(userLimitRepository)
 				.withJdbcUsageRepository(dataSource, dbConfig.schemaName(), dbConfig.userUsageTableName())
-				.build();
+				.build());
 	}
 
 	@Bean
 	SubscriptionRepository subscriptionRepository(DataSource dataSource,
-			RelationalDBConfigProperties dbConfig) {
-		return new JDBCSubscriptionRepository(dataSource, dbConfig.schemaName(), dbConfig.subscriptionTableName(), dbConfig.subscriptionPlanTableName());
+			RelationalDBConfigProperties dbConfig, UsageCounting usageCounting) {
+		return usageCounting.count(new JDBCSubscriptionRepository(dataSource, dbConfig.schemaName(), dbConfig.subscriptionTableName(), dbConfig.subscriptionPlanTableName()));
 	}
 
 	@Bean
@@ -68,12 +69,13 @@ public class UsageTrackerAutoConfiguration {
 
 	@Bean
 	SubscriptionVerifier subscriptionVerifier(SubscriptionRepository subscriptionRepository,
-			SubscriptionFeatureManager subscriptionFeatureManager) {
-		return new SubscriptionVerifierImpl(subscriptionRepository, subscriptionFeatureManager);
+			SubscriptionFeatureManager subscriptionFeatureManager, UsageCounting usageCounting) {
+		return usageCounting.count(new SubscriptionVerifierImpl(subscriptionRepository, subscriptionFeatureManager));
 	}
 
 	@Bean
-	FeatureUsageTracker featureUsageTracker(LimitVerifier limitVerifier, SubscriptionVerifier subscriptionVerifier) {
-		return new FeatureUsageTrackerImpl(limitVerifier, subscriptionVerifier);
+	FeatureUsageTracker featureUsageTracker(LimitVerifier limitVerifier, SubscriptionVerifier subscriptionVerifier,
+			UsageCounting usageCounting) {
+		return usageCounting.count(new FeatureUsageTrackerImpl(limitVerifier, subscriptionVerifier));
 	}
 }

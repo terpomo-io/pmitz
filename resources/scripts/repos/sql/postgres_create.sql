@@ -59,3 +59,11 @@ CREATE TABLE IF NOT EXISTS your_schema.subscription_plan (
     CONSTRAINT fk_subscription_plan_subscription FOREIGN KEY (subscription_id)
         REFERENCES your_schema.subscription(subscription_id) ON DELETE CASCADE
 );
+
+-- Usage Sharing Installation Table
+-- Only used when usage sharing is turned on. Pmitz creates it by itself when it is missing.
+
+CREATE TABLE IF NOT EXISTS your_schema.usage_sharing_installation (
+    id INT NOT NULL PRIMARY KEY,
+    installation_id VARCHAR(36) NOT NULL
+);

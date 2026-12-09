@@ -68,3 +68,13 @@ BEGIN
             REFERENCES your_schema.subscription(subscription_id) ON DELETE CASCADE
     );
 END
+
+-- Usage Sharing Installation Table
+-- Only used when usage sharing is turned on. Pmitz creates it by itself when it is missing.
+IF OBJECT_ID(N'your_schema.usage_sharing_installation', N'U') IS NULL
+BEGIN
+    CREATE TABLE your_schema.usage_sharing_installation (
+        id INT NOT NULL PRIMARY KEY,
+        installation_id VARCHAR(36) NOT NULL
+    );
+END

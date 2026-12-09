@@ -9,6 +9,17 @@ services:
       - SPRING_DATASOURCE_USERNAME=${POSTGRES_USER:-pmitz}
       - SPRING_DATASOURCE_PASSWORD=${POSTGRES_PASSWORD:-pmitz123}
       - PMITZ_API_KEY=${PMITZ_API_KEY:-}
+      # Usage sharing is off unless you turn it on. When on, it sends anonymous usage
+      # counts (never customer data) to the Pmitz maintainers. See DOCKER.md, "Usage sharing".
+      - PMITZ_USAGE_SHARING_ENABLED=${PMITZ_USAGE_SHARING_ENABLED:-false}
+      # - PMITZ_USAGE_SHARING_ENDPOINT=https://pmitz-usage.web.app/usage/v1/reports
+      # - PMITZ_USAGE_SHARING_INTERVAL=1h
+      # - PMITZ_USAGE_SHARING_EXPORT_FILE=/app/usage/pmitz-usage.jsonl
+      # - PMITZ_USAGE_SHARING_INSTALLATION_ID=
+      # - PMITZ_USAGE_SHARING_INSTALLATION_ID_FILE=
+      # - PMITZ_USAGE_SHARING_LINK=
+      # - PMITZ_USAGE_SHARING_WORKSPACE=
+      # - PMITZ_USAGE_SHARING_ACCOUNT=
     depends_on:
       - postgres
     restart: unless-stopped

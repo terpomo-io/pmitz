@@ -24,6 +24,9 @@ RUN apt-get update && \
 
 USER pmitz
 
+# Lets usage sharing, when the operator turns it on, report that the server runs from this image
+ENV PMITZ_DEPLOYMENT=docker
+
 EXPOSE 8080
 
 # Generate API key and start application

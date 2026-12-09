@@ -18,6 +18,7 @@ dependencies {
     implementation project(path: ':core')
     implementation project(path: ':limits')
     implementation project(path: ':subscriptions')
+    implementation project(path: ':usage-sharing')
 
     implementation libs.jackson.databind
     implementation 'org.springframework.boot:spring-boot-starter-webmvc'
