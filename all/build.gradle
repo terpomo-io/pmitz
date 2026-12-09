@@ -4,12 +4,14 @@ dependencies {
     implementation project(':core')
     implementation project(':limits')
     implementation project(':subscriptions')
+    implementation project(':usage-sharing')
 
     testImplementation libs.junitJuniper
     testRuntimeOnly libs.junitPlatformLauncher
 
     testImplementation libs.mockito.junitJuniper
     testImplementation libs.assertj.core
+    testImplementation libs.h2database.h2
 }
 
 test {
