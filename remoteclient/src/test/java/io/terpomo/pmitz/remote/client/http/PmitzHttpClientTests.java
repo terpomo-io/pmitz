@@ -34,6 +34,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import io.terpomo.pmitz.core.FeatureStatus;
+import io.terpomo.pmitz.core.exception.FeatureNotAllowedException;
 import io.terpomo.pmitz.core.exception.FeatureNotFoundException;
 import io.terpomo.pmitz.core.exception.LimitExceededException;
 import io.terpomo.pmitz.core.exception.RepositoryException;
@@ -180,7 +181,8 @@ class PmitzHttpClientTests {
 
 		var pmitzHttpClient = new PmitzHttpClient(wmRuntimeInfo.getHttpBaseUrl(), httpAuthProviderMock);
 
-		assertThatThrownBy(() -> pmitzHttpClient.recordOrReduce(featureRef, userGrouping, Map.of("limit1", 1L, "limit2", 2L), false))
+		var additionalUnits = Map.of("limit1", 1L, "limit2", 2L);
+		assertThatThrownBy(() -> pmitzHttpClient.recordOrReduce(featureRef, userGrouping, additionalUnits, false))
 				.isInstanceOf(LimitExceededException.class);
 	}
 
@@ -198,7 +200,8 @@ class PmitzHttpClientTests {
 
 		var pmitzHttpClient = new PmitzHttpClient(wmRuntimeInfo.getHttpBaseUrl(), httpAuthProviderMock);
 
-		assertThatThrownBy(() -> pmitzHttpClient.recordOrReduce(featureRef, userGrouping, Map.of("limit1", 1L, "limit2", 2L), false))
+		var additionalUnits = Map.of("limit1", 1L, "limit2", 2L);
+		assertThatThrownBy(() -> pmitzHttpClient.recordOrReduce(featureRef, userGrouping, additionalUnits, false))
 				.isInstanceOf(FeatureNotFoundException.class);
 	}
 
@@ -216,7 +219,8 @@ class PmitzHttpClientTests {
 
 		var pmitzHttpClient = new PmitzHttpClient(wmRuntimeInfo.getHttpBaseUrl(), httpAuthProviderMock);
 
-		assertThatThrownBy(() -> pmitzHttpClient.recordOrReduce(featureRef, userGrouping, Map.of("limit1", 1L, "limit2", 2L), false))
+		var additionalUnits = Map.of("limit1", 1L, "limit2", 2L);
+		assertThatThrownBy(() -> pmitzHttpClient.recordOrReduce(featureRef, userGrouping, additionalUnits, false))
 				.isInstanceOf(RemoteCallException.class);
 	}
 
@@ -583,5 +587,69 @@ class PmitzHttpClientTests {
 
 		assertThatThrownBy(() -> pmitzHttpClient.updateSubscriptionStatus("sub001", SubscriptionStatus.SUSPENDED))
 				.isInstanceOf(RemoteCallException.class);
+	}
+
+	@Test
+	void featureCallShouldThrowRemoteCallExceptionWithDetailWhenResponse500(WireMockRuntimeInfo wmRuntimeInfo) {
+		stubUsageError(500, "{\"detail\" : \"Unexpected error. See server logs for errorId 123\"}");
+		var pmitzHttpClient = new PmitzHttpClient(wmRuntimeInfo.getHttpBaseUrl(), httpAuthProviderMock);
+		var featureRef = new FeatureRef("picUpload", "newPicUpload");
+		var user = new IndividualUser("user001");
+
+		assertThatExceptionOfType(RemoteCallException.class)
+				.isThrownBy(() -> pmitzHttpClient.getLimitsRemainingUnits(featureRef, user))
+				.withMessage("Unexpected error. See server logs for errorId 123");
+	}
+
+	@Test
+	void featureCallShouldThrowFeatureNotAllowedExceptionWhenResponse403(WireMockRuntimeInfo wmRuntimeInfo) {
+		stubUsageError(403, "{\"detail\" : \"Feature not allowed for userGrouping\"}");
+		var pmitzHttpClient = new PmitzHttpClient(wmRuntimeInfo.getHttpBaseUrl(), httpAuthProviderMock);
+		var featureRef = new FeatureRef("picUpload", "newPicUpload");
+		var user = new IndividualUser("user001");
+
+		assertThatExceptionOfType(FeatureNotAllowedException.class)
+				.isThrownBy(() -> pmitzHttpClient.getLimitsRemainingUnits(featureRef, user))
+				.withMessage("Feature not allowed for userGrouping");
+	}
+
+	@Test
+	void featureCallShouldThrowFeatureNotFoundExceptionWithDetailWhenResponse400(WireMockRuntimeInfo wmRuntimeInfo) {
+		stubUsageError(400, "{\"detail\" : \"Product not found: picUpload\"}");
+		var pmitzHttpClient = new PmitzHttpClient(wmRuntimeInfo.getHttpBaseUrl(), httpAuthProviderMock);
+		var featureRef = new FeatureRef("picUpload", "newPicUpload");
+		var user = new IndividualUser("user001");
+
+		assertThatExceptionOfType(FeatureNotFoundException.class)
+				.isThrownBy(() -> pmitzHttpClient.getLimitsRemainingUnits(featureRef, user))
+				.withMessage("Product not found: picUpload");
+	}
+
+	@Test
+	void featureCallShouldFallBackToReasonPhraseWhenErrorBodyIsNotJson(WireMockRuntimeInfo wmRuntimeInfo) {
+		stubUsageError(502, "<html>Bad gateway</html>");
+		var pmitzHttpClient = new PmitzHttpClient(wmRuntimeInfo.getHttpBaseUrl(), httpAuthProviderMock);
+		var featureRef = new FeatureRef("picUpload", "newPicUpload");
+		var user = new IndividualUser("user001");
+
+		assertThatExceptionOfType(RemoteCallException.class)
+				.isThrownBy(() -> pmitzHttpClient.getLimitsRemainingUnits(featureRef, user))
+				.withMessage("Bad Gateway");
+	}
+
+	@Test
+	void findSubscriptionShouldIncludeDetailWhenResponse500(WireMockRuntimeInfo wmRuntimeInfo) {
+		stubFor(get("/subscriptions/sub001")
+				.willReturn(aResponse().withStatus(500).withBody("{\"detail\" : \"errorId 123\"}")));
+		var pmitzHttpClient = new PmitzHttpClient(wmRuntimeInfo.getHttpBaseUrl(), httpAuthProviderMock);
+
+		assertThatExceptionOfType(RemoteCallException.class)
+				.isThrownBy(() -> pmitzHttpClient.findSubscription("sub001"))
+				.withMessage("Error encountered while finding subscription : errorId 123");
+	}
+
+	private void stubUsageError(int status, String body) {
+		stubFor(get("/users/user001/usage/picUpload/newPicUpload")
+				.willReturn(aResponse().withStatus(status).withBody(body)));
 	}
 }
