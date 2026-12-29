@@ -47,7 +47,8 @@ public class CalendarPeriodRateLimit extends RateLimit {
 			case YEAR -> referenceDate.with(TemporalAdjusters.firstDayOfYear()).truncatedTo(ChronoUnit.DAYS);
 		};
 
-		return Optional.of(adjustedDateTime);
+		// Whole seconds only: some databases round fractional seconds up, moving the date into the next period
+		return Optional.of(adjustedDateTime.truncatedTo(ChronoUnit.SECONDS));
 	}
 
 	@Override
@@ -60,7 +61,8 @@ public class CalendarPeriodRateLimit extends RateLimit {
 			case YEAR -> lastNanosecondOfDay(referenceDate.with(TemporalAdjusters.lastDayOfYear()));
 		};
 
-		return Optional.of(adjustedDateTime);
+		// Whole seconds only: some databases round fractional seconds up, moving the date into the next period
+		return Optional.of(adjustedDateTime.truncatedTo(ChronoUnit.SECONDS));
 	}
 
 	protected DayOfWeek getFirstDayOfWeek() {

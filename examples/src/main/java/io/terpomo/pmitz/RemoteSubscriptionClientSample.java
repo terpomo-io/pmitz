@@ -48,7 +48,10 @@ public class RemoteSubscriptionClientSample {
 
 		var subscriptionRepo = new SubscriptionRepoRemoteClient(remoteServerUrl);
 
-		Subscription subscription = new Subscription("sub-terpomo-" + subscriptionNumber);
+		String subcriptionId = "sub-terpomo-" + subscriptionNumber;
+		System.out.println("Subscription id is :" + subcriptionId);
+
+		Subscription subscription = new Subscription(subcriptionId);
 		subscription.setPlans(Map.of("library", "basic"));
 		subscription.setStatus(SubscriptionStatus.ACTIVE);
 

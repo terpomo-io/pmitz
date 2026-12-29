@@ -86,58 +86,58 @@ class CalendarPeriodRateLimitTests {
 	}
 
 	@Test
-	void getWindowEndShouldReturnLastNanosecondInHourWhenPeriodicityIsHour() {
+	void getWindowEndShouldReturnLastSecondInHourWhenPeriodicityIsHour() {
 		CalendarPeriodRateLimit rateLimit = new CalendarPeriodRateLimit(limitId, 10, CalendarPeriodRateLimit.Periodicity.HOUR);
 
-		ZonedDateTime expectedEndTime = ZonedDateTime.of(2024, 2, 20, 10, 59, 59, 999_999_999, ZoneId.of("UTC"));
+		ZonedDateTime expectedEndTime = ZonedDateTime.of(2024, 2, 20, 10, 59, 59, 0, ZoneId.of("UTC"));
 
 		assertThat(expectedEndTime.isEqual(rateLimit.getWindowEnd(referenceDate).get())).isTrue();
 	}
 
 	@Test
-	void getWindowEndShouldReturnLastNanosecondInDayWhenPeriodicityIsDay() {
+	void getWindowEndShouldReturnLastSecondInDayWhenPeriodicityIsDay() {
 		CalendarPeriodRateLimit rateLimit = new CalendarPeriodRateLimit(limitId, 10, CalendarPeriodRateLimit.Periodicity.DAY);
 
-		ZonedDateTime expectedEndTime = ZonedDateTime.of(2024, 2, 20, 23, 59, 59, 999_999_999, ZoneId.of("UTC"));
+		ZonedDateTime expectedEndTime = ZonedDateTime.of(2024, 2, 20, 23, 59, 59, 0, ZoneId.of("UTC"));
 
 		assertThat(expectedEndTime.isEqual(rateLimit.getWindowEnd(referenceDate).get())).isTrue();
 	}
 
 	@Test
-	void getWindowEndShouldReturnLastNanosecondInLastDayOfWeekWhenPeriodicityIsWeek() {
+	void getWindowEndShouldReturnLastSecondInLastDayOfWeekWhenPeriodicityIsWeek() {
 		CalendarPeriodRateLimit rateLimit = new CalendarPeriodRateLimit(limitId, 10, CalendarPeriodRateLimit.Periodicity.WEEK);
 
 		//2024-02-20 falls on Tuesday, next last day of week (Sunday) is 2024-02-25
-		ZonedDateTime expectedEndTime = ZonedDateTime.of(2024, 2, 25, 23, 59, 59, 999_999_999, ZoneId.of("UTC"));
+		ZonedDateTime expectedEndTime = ZonedDateTime.of(2024, 2, 25, 23, 59, 59, 0, ZoneId.of("UTC"));
 
 		assertThat(expectedEndTime.isEqual(rateLimit.getWindowEnd(referenceDate).get())).isTrue();
 	}
 
 	@Test
-	void getWindowEndShouldReturnLastNanosecondInSameDayWhenPeriodicityIsWeekAndLastDayOfWeek() {
+	void getWindowEndShouldReturnLastSecondInSameDayWhenPeriodicityIsWeekAndLastDayOfWeek() {
 		CalendarPeriodRateLimit rateLimit = new CalendarPeriodRateLimit(limitId, 10, CalendarPeriodRateLimit.Periodicity.WEEK);
 
 		var referenceDateOnSunday = referenceDate.plusDays(5); //2024-02-25
 
-		ZonedDateTime expectedEndTime = ZonedDateTime.of(2024, 2, 25, 23, 59, 59, 999_999_999, ZoneId.of("UTC"));
+		ZonedDateTime expectedEndTime = ZonedDateTime.of(2024, 2, 25, 23, 59, 59, 0, ZoneId.of("UTC"));
 
 		assertThat(expectedEndTime.isEqual(rateLimit.getWindowEnd(referenceDateOnSunday).get())).isTrue();
 	}
 
 	@Test
-	void getWindowEndShouldReturnLastNanosecondInLastDayOfMonthWhenPeriodicityIsMonth() {
+	void getWindowEndShouldReturnLastSecondInLastDayOfMonthWhenPeriodicityIsMonth() {
 		CalendarPeriodRateLimit rateLimit = new CalendarPeriodRateLimit(limitId, 10, CalendarPeriodRateLimit.Periodicity.MONTH);
 
-		ZonedDateTime expectedEndTime = ZonedDateTime.of(2024, 2, 29, 23, 59, 59, 999_999_999, ZoneId.of("UTC"));
+		ZonedDateTime expectedEndTime = ZonedDateTime.of(2024, 2, 29, 23, 59, 59, 0, ZoneId.of("UTC"));
 
 		assertThat(expectedEndTime.isEqual(rateLimit.getWindowEnd(referenceDate).get())).isTrue();
 	}
 
 	@Test
-	void getWindowEndShouldReturnLastNanosecondInDecember31WhenPeriodicityIsYear() {
+	void getWindowEndShouldReturnLastSecondInDecember31WhenPeriodicityIsYear() {
 		CalendarPeriodRateLimit rateLimit = new CalendarPeriodRateLimit(limitId, 10, CalendarPeriodRateLimit.Periodicity.YEAR);
 
-		ZonedDateTime expectedEndTime = ZonedDateTime.of(2024, 12, 31, 23, 59, 59, 999_999_999, ZoneId.of("UTC"));
+		ZonedDateTime expectedEndTime = ZonedDateTime.of(2024, 12, 31, 23, 59, 59, 0, ZoneId.of("UTC"));
 
 		assertThat(expectedEndTime.isEqual(rateLimit.getWindowEnd(referenceDate).get())).isTrue();
 	}

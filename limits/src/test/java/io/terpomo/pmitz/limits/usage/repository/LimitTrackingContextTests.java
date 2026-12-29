@@ -16,13 +16,16 @@
 
 package io.terpomo.pmitz.limits.usage.repository;
 
+import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
 
+import io.terpomo.pmitz.core.limits.types.CalendarPeriodRateLimit;
 import io.terpomo.pmitz.core.subjects.IndividualUser;
 import io.terpomo.pmitz.core.subscriptions.FeatureRef;
 import io.terpomo.pmitz.limits.UsageRecord;
@@ -59,6 +62,44 @@ class LimitTrackingContextTests {
 		var filteredRecords = context.findUsageRecords(limitId, startTime, endTime);
 
 		assertThat(filteredRecords).hasSize(3);
+	}
+
+	@Test
+	void findUsageRecordsShouldFindRecordsForTheBeginningAndEndOfMonth() {
+		// Same instants as the search params below, but expressed in UTC
+		ZonedDateTime recordStartTime = ZonedDateTime.parse("2026-12-01T05:00Z");
+		ZonedDateTime recordEndTime = ZonedDateTime.parse("2027-01-01T04:59:59Z");
+		UsageRecord usageRecord = new UsageRecord(limitId, recordStartTime, recordEndTime, 3L, null);
+
+		LimitTrackingContext context = new LimitTrackingContext(featureRef, new IndividualUser("user002"), Collections.emptyList());
+		context.addCurrentUsageRecords(Collections.singletonList(usageRecord));
+
+		ZonedDateTime startTime = ZonedDateTime.parse("2026-12-01T00:00-05:00[America/Toronto]");
+		ZonedDateTime endTime = ZonedDateTime.parse("2026-12-31T23:59:59-05:00[America/Toronto]");
+
+		var filteredRecords = context.findUsageRecords(limitId, startTime, endTime);
+
+		assertThat(filteredRecords).containsExactly(usageRecord);
+	}
+
+	@Test
+	void findUsageRecordsShouldFindRecordWhenRepositoryRoundsWindowToSeconds() {
+		CalendarPeriodRateLimit rateLimit = new CalendarPeriodRateLimit(limitId, 10, CalendarPeriodRateLimit.Periodicity.MONTH);
+		ZonedDateTime referenceDate = ZonedDateTime.parse("2026-12-15T10:15:33.123456789-05:00[America/Toronto]");
+		ZonedDateTime windowStart = rateLimit.getWindowStart(referenceDate).orElseThrow();
+		ZonedDateTime windowEnd = rateLimit.getWindowEnd(referenceDate).orElseThrow();
+
+		UsageRecord usageRecord = new UsageRecord(limitId, roundToSecondInUtc(windowStart), roundToSecondInUtc(windowEnd), 3L, null);
+
+		LimitTrackingContext context = new LimitTrackingContext(featureRef, new IndividualUser("user002"), Collections.emptyList());
+		context.addCurrentUsageRecords(Collections.singletonList(usageRecord));
+
+		assertThat(context.findUsageRecords(limitId, windowStart, windowEnd)).containsExactly(usageRecord);
+	}
+
+	// Some databases (e.g. MySQL TIMESTAMP) round to the nearest second when storing a date
+	private ZonedDateTime roundToSecondInUtc(ZonedDateTime dateTime) {
+		return dateTime.plusNanos(500_000_000).truncatedTo(ChronoUnit.SECONDS).withZoneSameInstant(ZoneOffset.UTC);
 	}
 
 	@Test
