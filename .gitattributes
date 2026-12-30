@@ -1,0 +1,2 @@
+# Must keep LF: the Docker build runs it on Linux
+gradlew text eol=lf

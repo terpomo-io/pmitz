@@ -193,6 +193,21 @@ class FeatureUsageTrackerImplTests {
 	}
 
 	@Test
+	void givenFetchedSubscriptionWhenGetUsageInfoThenUseFetchedSubscriptionForLimits() {
+		String limitId = "ADD_USER";
+		var fetchedSubscription = new Subscription("user001");
+		fetchedSubscription.setPlans(Collections.singletonMap(featureRef.productId(), "premium"));
+		var verifDetail = SubscriptionVerifDetail.verificationOk().withFetchedSubscription(fetchedSubscription);
+		when(subscriptionVerifier.verifyEntitlement(featureRef, userGrouping)).thenReturn(verifDetail);
+		when(limitVerifier.getLimitsRemainingUnits(same(featureRef), same(fetchedSubscription))).thenReturn(Collections.singletonMap(limitId, 5L));
+
+		var featureInfo = featureUsageTracker.getUsageInfo(featureRef, userGrouping);
+
+		assertThat(featureInfo.featureStatus()).isEqualTo(FeatureStatus.AVAILABLE);
+		assertThat(featureInfo.remainingUsageUnits()).containsEntry(limitId, 5L);
+	}
+
+	@Test
 	void givenFeatureAllowedWhenGetUsageInfoThenReturnRemainingUnits() {
 		String limitId = "ADD_USER";
 		when(subscriptionVerifier.verifyEntitlement(featureRef, userGrouping)).thenReturn(SubscriptionVerifDetail.verificationOk());

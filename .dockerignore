@@ -1,0 +1,3 @@
+# Local Gradle state and outputs: files may be locked by a running build, and the image builds from source
+**/.gradle
+**/build

@@ -92,12 +92,7 @@ public class UserGroupingController {
 	}
 
 	private ResponseEntity<Void> recordOrReduceFeatureUsage(FeatureRef featureRef, UserGrouping userGrouping, UsageRecordRequest usageRecordRequest) {
-		try {
-			LimitsValidationUtil.validateAdditionalUnits(usageRecordRequest.getUnits());
-		}
-		catch (IllegalArgumentException exception) {
-			ResponseEntity.status(400).body(exception.getMessage());
-		}
+		LimitsValidationUtil.validateAdditionalUnits(usageRecordRequest.getUnits());
 
 		if (usageRecordRequest.isReduceUnits()) {
 			featureUsageTracker.reduceFeatureUsage(featureRef, userGrouping, usageRecordRequest.getUnits());

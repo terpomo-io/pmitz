@@ -28,6 +28,7 @@ import org.apache.hc.client5.http.classic.methods.HttpPost;
 import org.apache.hc.client5.http.classic.methods.HttpUriRequestBase;
 import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
 import org.apache.hc.client5.http.impl.classic.HttpClients;
+import org.apache.hc.core5.http.ClassicHttpResponse;
 import org.apache.hc.core5.http.ContentType;
 import org.apache.hc.core5.http.HttpEntity;
 import org.apache.hc.core5.http.io.entity.InputStreamEntity;
@@ -39,6 +40,7 @@ import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 
 import io.terpomo.pmitz.core.FeatureUsageInfo;
+import io.terpomo.pmitz.core.exception.FeatureNotAllowedException;
 import io.terpomo.pmitz.core.exception.FeatureNotFoundException;
 import io.terpomo.pmitz.core.exception.LimitExceededException;
 import io.terpomo.pmitz.core.exception.RepositoryException;
@@ -61,6 +63,8 @@ public class PmitzHttpClient implements PmitzClient {
 	public static final String CONTENT_TYPE_HEADER = "Content-Type";
 	public static final String CONTENT_TYPE_JSON = "application/json";
 	public static final String SUBSCRIPTIONS_ENDPOINT = "subscriptions";
+	public static final String USERS_ENDPOINT = "users";
+	public static final String DIRECTORY_GROUPS_ENDPOINT = "directory-groups";
 	private final String url;
 
 	private final CloseableHttpClient httpClient;
@@ -81,9 +85,9 @@ public class PmitzHttpClient implements PmitzClient {
 
 		this.authProvider = authProvider;
 
-		userGroupingTypes = Map.of(IndividualUser.class, "users",
-				DirectoryGroup.class, "directory-groups",
-				Subscription.class, "subscriptions");
+		userGroupingTypes = Map.of(IndividualUser.class, USERS_ENDPOINT,
+				DirectoryGroup.class, DIRECTORY_GROUPS_ENDPOINT,
+				Subscription.class, SUBSCRIPTIONS_ENDPOINT);
 	}
 
 	@Override
@@ -96,12 +100,7 @@ public class PmitzHttpClient implements PmitzClient {
 				if (response.getCode() == 401) {
 					throw new AuthenticationException("Authentication error. Please check your Credentials");
 				}
-				if (response.getCode() >= 400 && response.getCode() < 500) {
-					throw new FeatureNotFoundException("Invalid productId or FeatureId : " + response.getReasonPhrase());
-				}
-				else if (response.getCode() >= 300) {
-					throw new RemoteCallException(response.getReasonPhrase());
-				}
+				checkFeatureResponse(response, featureRef, userGrouping);
 				final HttpEntity responseEntity = response.getEntity();
 				if (responseEntity == null) {
 					throw new RemoteCallException("Unexpected response from server (response empty)");
@@ -143,12 +142,7 @@ public class PmitzHttpClient implements PmitzClient {
 				if (response.getCode() == 401) {
 					throw new AuthenticationException("Authentication error. Please check your Credentials");
 				}
-				if (response.getCode() >= 400 && response.getCode() < 500) {
-					throw new FeatureNotFoundException("Invalid productId or FeatureId : " + response.getReasonPhrase());
-				}
-				else if (response.getCode() >= 300) {
-					throw new RemoteCallException(response.getReasonPhrase());
-				}
+				checkFeatureResponse(response, featureRef, userGrouping);
 				final HttpEntity responseEntity = response.getEntity();
 				if (responseEntity == null) {
 					throw new RemoteCallException("Unexpected response from server (response empty)");
@@ -194,12 +188,7 @@ public class PmitzHttpClient implements PmitzClient {
 				if (response.getCode() == 422) {
 					throw new LimitExceededException("Limit exceeded", featureRef, userGrouping);
 				}
-				else if (response.getCode() >= 400 && response.getCode() < 500) {
-					throw new FeatureNotFoundException("Invalid productId or FeatureId : " + response.getReasonPhrase());
-				}
-				else if (response.getCode() >= 300) {
-					throw new RemoteCallException(response.getReasonPhrase());
-				}
+				checkFeatureResponse(response, featureRef, userGrouping);
 				return null;
 			});
 		}
@@ -218,12 +207,7 @@ public class PmitzHttpClient implements PmitzClient {
 				if (response.getCode() == 401) {
 					throw new AuthenticationException("Authentication error. Please check your Credentials");
 				}
-				if (response.getCode() >= 400 && response.getCode() < 500) {
-					throw new FeatureNotFoundException("Invalid productId or FeatureId : " + response.getReasonPhrase());
-				}
-				else if (response.getCode() >= 300) {
-					throw new RemoteCallException(response.getReasonPhrase());
-				}
+				checkFeatureResponse(response, featureRef, userGrouping);
 				final HttpEntity responseEntity = response.getEntity();
 				if (responseEntity == null) {
 					throw new RemoteCallException("Unexpected response from server (response empty)");
@@ -267,7 +251,7 @@ public class PmitzHttpClient implements PmitzClient {
 					throw new RepositoryException("Subscription already exists");
 				}
 				if (response.getCode() >= 400) {
-					throw new RemoteCallException("Error encountered while creating subscription : " + response.getReasonPhrase());
+					throw new RemoteCallException("Error encountered while creating subscription : " + getErrorDetail(response).orElse(response.getReasonPhrase()));
 				}
 				return null;
 			});
@@ -291,7 +275,7 @@ public class PmitzHttpClient implements PmitzClient {
 					return null;
 				}
 				if (response.getCode() >= 400) {
-					throw new RemoteCallException("Error encountered while finding subscription");
+					throw new RemoteCallException("Error encountered while finding subscription" + getErrorDetail(response).map(detail -> " : " + detail).orElse(""));
 				}
 				final HttpEntity responseEntity = response.getEntity();
 				if (responseEntity == null) {
@@ -340,7 +324,7 @@ public class PmitzHttpClient implements PmitzClient {
 					throw new RepositoryException("Subscription not found with id " + subscriptionId);
 				}
 				if (response.getCode() >= 400) {
-					throw new RemoteCallException("Error encountered while updating subscription status");
+					throw new RemoteCallException("Error encountered while updating subscription status" + getErrorDetail(response).map(detail -> " : " + detail).orElse(""));
 				}
 				return null;
 			});
@@ -364,7 +348,7 @@ public class PmitzHttpClient implements PmitzClient {
 					throw new RepositoryException("Product already exists");
 				}
 				if (response.getCode() >= 400) {
-					throw new RemoteCallException("Error encountered while uploading product");
+					throw new RemoteCallException("Error encountered while uploading product" + getErrorDetail(response).map(detail -> " : " + detail).orElse(""));
 				}
 				return null;
 			});
@@ -387,13 +371,43 @@ public class PmitzHttpClient implements PmitzClient {
 					throw new RepositoryException("Product not found with id " + productId);
 				}
 				else if (response.getCode() >= 400) {
-					throw new RemoteCallException("Error encountered while removing product");
+					throw new RemoteCallException("Error encountered while removing product" + getErrorDetail(response).map(detail -> " : " + detail).orElse(""));
 				}
 				return null;
 			});
 		}
 		catch (IOException ioEx) {
 			throw new RemoteCallException("Unexpected error while calling remote server", ioEx);
+		}
+	}
+
+	private void checkFeatureResponse(ClassicHttpResponse response, FeatureRef featureRef, UserGrouping userGrouping) {
+		int status = response.getCode();
+		if (status < 300) {
+			return;
+		}
+		Optional<String> errorDetail = getErrorDetail(response);
+		if (status == 403) {
+			throw new FeatureNotAllowedException(errorDetail.orElse("Feature not allowed"), featureRef, userGrouping);
+		}
+		if (status >= 400 && status < 500) {
+			throw new FeatureNotFoundException(errorDetail.orElseGet(() -> "Invalid productId or FeatureId : " + response.getReasonPhrase()));
+		}
+		throw new RemoteCallException(errorDetail.orElseGet(response::getReasonPhrase));
+	}
+
+	// Reads the "detail" field of the problem details (RFC 9457) returned by the server, if any
+	private Optional<String> getErrorDetail(ClassicHttpResponse response) {
+		if (response.getEntity() == null) {
+			return Optional.empty();
+		}
+		try (InputStream inputStream = response.getEntity().getContent()) {
+			JsonNode detail = objectMapper.readTree(inputStream).path("detail");
+			return detail.isString() ? Optional.of(detail.stringValue()) : Optional.empty();
+		}
+		catch (IOException | JacksonException ex) {
+			// Not a problem details response
+			return Optional.empty();
 		}
 	}
 

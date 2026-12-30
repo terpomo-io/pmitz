@@ -5,7 +5,10 @@ WORKDIR /app
 COPY . .
 
 # Build the remoteserver JAR
-RUN ./gradlew clean build -x test --no-daemon
+# Keep downloaded dependencies between builds, so a rebuild or a retry does not start from zero
+ENV GRADLE_USER_HOME=/gradle-cache
+RUN --mount=type=cache,target=/gradle-cache,sharing=locked \
+    ./gradlew clean build -x test --no-daemon
 
 # Runtime stage  
 FROM eclipse-temurin:17

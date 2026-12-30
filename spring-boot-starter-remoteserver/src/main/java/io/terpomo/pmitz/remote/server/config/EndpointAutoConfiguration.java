@@ -21,11 +21,12 @@ import org.springframework.context.annotation.Import;
 
 import io.terpomo.pmitz.remote.server.controller.Jackson2ObjectMapperBuilderMixinCustomizer;
 import io.terpomo.pmitz.remote.server.controller.ProductController;
+import io.terpomo.pmitz.remote.server.controller.RemoteServerExceptionHandler;
 import io.terpomo.pmitz.remote.server.controller.SubscriptionController;
 import io.terpomo.pmitz.remote.server.controller.UserGroupingController;
 
 @AutoConfiguration
 @Import({ProductController.class, SubscriptionController.class, UserGroupingController.class,
-		Jackson2ObjectMapperBuilderMixinCustomizer.class})
+		Jackson2ObjectMapperBuilderMixinCustomizer.class, RemoteServerExceptionHandler.class})
 public class EndpointAutoConfiguration {
 }
