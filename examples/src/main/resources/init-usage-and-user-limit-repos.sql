@@ -6,10 +6,12 @@ CREATE TABLE dbo.usage (
     user_grouping VARCHAR(255),
     limit_id VARCHAR(255),
     window_start TIMESTAMP,
+    window_key BIGINT NOT NULL,
     window_end TIMESTAMP,
     units INT,
     expiration_date TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT c_usage UNIQUE (product_id, feature_id, limit_id, user_grouping, window_key),
     PRIMARY KEY (usage_id)
 );
 CREATE TABLE dbo.user_limit (

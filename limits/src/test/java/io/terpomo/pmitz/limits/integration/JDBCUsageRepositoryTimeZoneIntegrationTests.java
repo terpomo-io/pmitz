@@ -57,7 +57,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class JDBCUsageRepositoryTimeZoneIntegrationTests {
 
 	private static final String CUSTOM_SCHEMA = "test_schema";
-	private static final String TABLE_NAME = "Usage";
+	private static final String TABLE_NAME = "usage";
 	private static final String LIMIT_ID = "limit-id";
 	private static final String FEATURE_ID = "feature1";
 	private static final String PRODUCT_ID = "product1";
@@ -107,6 +107,7 @@ class JDBCUsageRepositoryTimeZoneIntegrationTests {
 							"user_grouping VARCHAR(255) NOT NULL, " +
 							"limit_id VARCHAR(255) NOT NULL, " +
 							"window_start TIMESTAMP NULL, " +
+							"window_key BIGINT DEFAULT 0 NOT NULL, " +
 							"window_end TIMESTAMP NULL, " +
 							"units INT NOT NULL, " +
 							"expiration_date TIMESTAMP NULL, " +
@@ -128,6 +129,7 @@ class JDBCUsageRepositoryTimeZoneIntegrationTests {
 							"user_grouping VARCHAR(255) NOT NULL, " +
 							"limit_id VARCHAR(255) NOT NULL, " +
 							"window_start TIMESTAMP WITH TIME ZONE NULL, " +
+							"window_key BIGINT DEFAULT 0 NOT NULL, " +
 							"window_end TIMESTAMP WITH TIME ZONE NULL, " +
 							"units INT NOT NULL, " +
 							"expiration_date TIMESTAMP WITH TIME ZONE NULL, " +
@@ -150,6 +152,7 @@ class JDBCUsageRepositoryTimeZoneIntegrationTests {
 							"user_grouping NVARCHAR(255) NOT NULL, " +
 							"limit_id NVARCHAR(255) NOT NULL, " +
 							"window_start DATETIME2 NULL, " +
+							"window_key BIGINT DEFAULT 0 NOT NULL, " +
 							"window_end DATETIME2 NULL, " +
 							"units INT NOT NULL, " +
 							"expiration_date DATETIME2 NULL, " +

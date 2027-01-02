@@ -20,6 +20,7 @@ import java.time.ZonedDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -35,9 +36,14 @@ import io.terpomo.pmitz.limits.LimitVerificationStrategyResolver;
 import io.terpomo.pmitz.limits.LimitVerifier;
 import io.terpomo.pmitz.limits.usage.repository.LimitTrackingContext;
 import io.terpomo.pmitz.limits.usage.repository.RecordSearchCriteria;
+import io.terpomo.pmitz.limits.usage.repository.UsageConflictException;
 import io.terpomo.pmitz.limits.usage.repository.UsageRepository;
 
 public class LimitVerifierImpl implements LimitVerifier {
+
+	private static final int MAX_UPDATE_ATTEMPTS = 15;
+	private static final long RETRY_DELAY_STEP_MS = 10;
+
 	private final LimitRuleResolver limitRuleResolver;
 
 	private final LimitVerificationStrategyResolver limitVerifierStrategyResolver;
@@ -99,10 +105,25 @@ public class LimitVerifierImpl implements LimitVerifier {
 
 	}
 
-
 	private void recordOrReduce(FeatureRef featureRef, UserGrouping userGrouping, Map<String, Long> units, boolean isRecord) {
 		var limitVerificationStrategiesMap = findVerificationStrategiesByLimit(featureRef, userGrouping);
 
+		for (int attempt = 1; ; attempt++) {
+			try {
+				tryRecordOrReduce(featureRef, userGrouping, units, isRecord, limitVerificationStrategiesMap);
+				return;
+			}
+			catch (UsageConflictException ex) {
+				if (attempt == MAX_UPDATE_ATTEMPTS) {
+					throw ex;
+				}
+				waitBeforeRetry(attempt, ex);
+			}
+		}
+	}
+
+	private void tryRecordOrReduce(FeatureRef featureRef, UserGrouping userGrouping, Map<String, Long> units, boolean isRecord,
+			Map<LimitRule, LimitVerificationStrategy> limitVerificationStrategiesMap) {
 		var limitSearchCriteriaList = gatherSearchCriteria(limitVerificationStrategiesMap);
 
 		var context = new LimitTrackingContext(featureRef, userGrouping, limitSearchCriteriaList);
@@ -119,6 +140,17 @@ public class LimitVerifierImpl implements LimitVerifier {
 		}
 
 		usageRepository.updateUsageRecords(context);
+	}
+
+	// Random delay, so that the requests in conflict do not retry all at the same time
+	private void waitBeforeRetry(int attempt, UsageConflictException conflict) {
+		try {
+			Thread.sleep(ThreadLocalRandom.current().nextLong(1, 1 + attempt * RETRY_DELAY_STEP_MS));
+		}
+		catch (InterruptedException ex) {
+			Thread.currentThread().interrupt();
+			throw conflict;
+		}
 	}
 
 	private List<RecordSearchCriteria> gatherSearchCriteria(Map<LimitRule, LimitVerificationStrategy> verificationStrategyMap) {

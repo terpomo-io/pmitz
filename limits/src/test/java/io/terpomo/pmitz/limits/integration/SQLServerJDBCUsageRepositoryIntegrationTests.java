@@ -56,7 +56,7 @@ public class SQLServerJDBCUsageRepositoryIntegrationTests extends AbstractJDBCUs
 
 	@Override
 	protected String getTableName() {
-		return "[Usage]";
+		return "[usage]";
 	}
 
 	@Override

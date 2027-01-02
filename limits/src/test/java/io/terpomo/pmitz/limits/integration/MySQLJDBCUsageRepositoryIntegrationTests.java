@@ -55,7 +55,7 @@ public class MySQLJDBCUsageRepositoryIntegrationTests extends AbstractJDBCUsageR
 
 	@Override
 	protected String getTableName() {
-		return "`Usage`";
+		return "`usage`";
 	}
 
 	@Override
