@@ -1,6 +1,6 @@
 -- Usage Table
 
-DROP TABLE IF EXISTS your_schema.Usage;
+DROP TABLE IF EXISTS your_schema.usage;
 
 -- User Limit Table
 

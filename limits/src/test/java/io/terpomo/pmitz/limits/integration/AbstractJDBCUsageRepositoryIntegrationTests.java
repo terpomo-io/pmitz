@@ -27,7 +27,6 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 
 import org.apache.commons.dbcp2.BasicDataSource;
-import org.assertj.core.api.Fail;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -35,6 +34,7 @@ import org.junit.jupiter.api.Test;
 import io.terpomo.pmitz.core.subjects.IndividualUser;
 import io.terpomo.pmitz.core.subscriptions.FeatureRef;
 import io.terpomo.pmitz.limits.UsageRecord;
+import io.terpomo.pmitz.limits.usage.repository.ConcurrentUsageScenario;
 import io.terpomo.pmitz.limits.usage.repository.LimitTrackingContext;
 import io.terpomo.pmitz.limits.usage.repository.RecordSearchCriteria;
 import io.terpomo.pmitz.limits.usage.repository.impl.JDBCUsageRepository;
@@ -128,7 +128,7 @@ public abstract class AbstractJDBCUsageRepositoryIntegrationTests {
 		LimitTrackingContext context = new LimitTrackingContext(featureRef, userGrouping, List.of());
 		context.addUpdatedUsageRecords(List.of(usageRecord));
 
-		try {
+		assertThatCode(() -> {
 			repository.updateUsageRecords(context);
 
 			String selectQuery = "SELECT * FROM " + getFullTableName() + " WHERE limit_id = 'limit2'";
@@ -155,9 +155,7 @@ public abstract class AbstractJDBCUsageRepositoryIntegrationTests {
 				assertZonedDateTimeEqualsIgnoringMillis(now.plusDays(1), expirationDate);
 			}
 		}
-		catch (SQLException ex) {
-			Fail.fail("Error updating records", ex);
-		}
+		).withFailMessage("Error updating records").doesNotThrowAnyException();
 	}
 
 	@Test
@@ -170,7 +168,7 @@ public abstract class AbstractJDBCUsageRepositoryIntegrationTests {
 		LimitTrackingContext context = new LimitTrackingContext(featureRef, userGrouping, List.of());
 		context.addUpdatedUsageRecords(List.of(usageRecord));
 
-		try {
+		assertThatCode(() -> {
 			repository.updateUsageRecords(context);
 
 			String selectQuery = "SELECT * FROM " + getFullTableName() + " WHERE limit_id = 'limit3'";
@@ -193,9 +191,7 @@ public abstract class AbstractJDBCUsageRepositoryIntegrationTests {
 				assertThat(rs.getTimestamp("expiration_date")).isNull();
 			}
 		}
-		catch (SQLException ex) {
-			fail("Error updating records with null dates", ex);
-		}
+		).withFailMessage("Error updating records with null dates").doesNotThrowAnyException();
 	}
 
 	@Test
@@ -214,7 +210,7 @@ public abstract class AbstractJDBCUsageRepositoryIntegrationTests {
 		RecordSearchCriteria criteria = new RecordSearchCriteria("limit4", null, now.plusHours(2));
 		LimitTrackingContext context = new LimitTrackingContext(featureRef, userGrouping, List.of(criteria));
 
-		try {
+		assertThatCode(() -> {
 			repository.loadUsageData(context);
 
 			List<UsageRecord> loadedRecords = context.getCurrentUsageRecords();
@@ -226,9 +222,7 @@ public abstract class AbstractJDBCUsageRepositoryIntegrationTests {
 			assertZonedDateTimeEqualsIgnoringMillis(now.plusHours(1), loadedRecord.endTime());
 			assertThat(loadedRecord.units()).isEqualTo(400L);
 		}
-		catch (Exception ex) {
-			fail("Error loading data with null window start", ex);
-		}
+		).withFailMessage("Error loading data with null window start").doesNotThrowAnyException();
 	}
 
 	@Test
@@ -295,7 +289,9 @@ public abstract class AbstractJDBCUsageRepositoryIntegrationTests {
 
 		UsageRecord recordToUpdate = new UsageRecord(null, "existingLimit", fixedTime, fixedTime.plusHours(2), 750L, fixedTime.plusDays(1));
 
-		LimitTrackingContext contextToUpdate = new LimitTrackingContext(featureRef, userGrouping, List.of());
+		LimitTrackingContext contextToUpdate = new LimitTrackingContext(featureRef, userGrouping, List.of(
+				new RecordSearchCriteria("existingLimit", fixedTime, fixedTime.plusHours(2))));
+		repository.loadUsageData(contextToUpdate);
 		contextToUpdate.addUpdatedUsageRecords(List.of(recordToUpdate));
 		repository.updateUsageRecords(contextToUpdate);
 
@@ -379,5 +375,10 @@ public abstract class AbstractJDBCUsageRepositoryIntegrationTests {
 
 		List<UsageRecord> loadedRecords = loadContext.getCurrentUsageRecords();
 		assertThat(loadedRecords).hasSize(100);
+	}
+
+	@Test
+	void simultaneousRequestsShouldNotLoseUsageNorExceedLimit() throws Exception {
+		ConcurrentUsageScenario.verifyNoUsageIsLost(dataSource, repository);
 	}
 }

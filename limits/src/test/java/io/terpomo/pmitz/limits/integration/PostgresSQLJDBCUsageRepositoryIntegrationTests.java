@@ -55,7 +55,7 @@ public class PostgresSQLJDBCUsageRepositoryIntegrationTests extends AbstractJDBC
 
 	@Override
 	protected String getTableName() {
-		return "\"Usage\"";
+		return "usage";
 	}
 
 	@Override

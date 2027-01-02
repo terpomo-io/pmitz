@@ -20,12 +20,12 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.sql.Statement;
 import java.sql.Timestamp;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -34,11 +34,14 @@ import javax.sql.DataSource;
 import io.terpomo.pmitz.limits.UsageRecord;
 import io.terpomo.pmitz.limits.usage.repository.LimitTrackingContext;
 import io.terpomo.pmitz.limits.usage.repository.RecordSearchCriteria;
+import io.terpomo.pmitz.limits.usage.repository.UsageConflictException;
 import io.terpomo.pmitz.limits.usage.repository.UsageRepository;
 
 public class JDBCUsageRepository implements UsageRepository {
 
 	private static final Logger LOGGER = Logger.getLogger(JDBCUsageRepository.class.getName());
+
+	private static final long NO_WINDOW_KEY = -1;
 
 	private final DataSource dataSource;
 	private final String schemaName;
@@ -56,6 +59,27 @@ public class JDBCUsageRepository implements UsageRepository {
 
 	public String getFullTableName() {
 		return schemaName + "." + tableName;
+	}
+
+	@Override
+	public void loadUsageData(LimitTrackingContext context) {
+		try (Connection connection = dataSource.getConnection()) {
+			List<UsageRecord> records = loadUsageRecords(connection, context);
+			context.addCurrentUsageRecords(records);
+		}
+		catch (SQLException ex) {
+			throw new UsageRepositoryException("Failed to load usage data", ex);
+		}
+	}
+
+	@Override
+	public void updateUsageRecords(LimitTrackingContext context) {
+		try (Connection connection = dataSource.getConnection()) {
+			performUpdatesInTransaction(connection, context);
+		}
+		catch (SQLException ex) {
+			throw new UsageRepositoryException("Error updating usage records", ex);
+		}
 	}
 
 	private List<UsageRecord> loadUsageRecords(Connection connection, LimitTrackingContext context)
@@ -100,7 +124,7 @@ public class JDBCUsageRepository implements UsageRepository {
 					: null;
 
 			JDBCUsageRecordRepoMetadata metadata = new JDBCUsageRecordRepoMetadata(
-					resultSet.getLong("usage_id"), windowStart
+					resultSet.getLong("usage_id"), resultSet.getLong("units")
 			);
 
 			UsageRecord usageRecord = new UsageRecord(
@@ -154,174 +178,123 @@ public class JDBCUsageRepository implements UsageRepository {
 		}
 	}
 
-	@Override
-	public void loadUsageData(LimitTrackingContext context) {
-		try (Connection connection = dataSource.getConnection()) {
-			List<UsageRecord> records = loadUsageRecords(connection, context);
-			context.addCurrentUsageRecords(records);
-		}
-		catch (SQLException ex) {
-			throw new UsageRepositoryException("Failed to load usage data", ex);
-		}
-	}
-
 	private void updateUsageRecord(PreparedStatement updateStatement, UsageRecord usageRecord,
-			LimitTrackingContext context, long usageId) throws SQLException {
-		updateStatement.clearParameters();
-		int index = 1;
-		updateStatement.setString(index++, context.getFeatureRef().featureId());
-		updateStatement.setString(index++, context.getFeatureRef().productId());
-		updateStatement.setString(index++, context.getUserGrouping().getId());
-		updateStatement.setString(index++, usageRecord.limitId());
+			LimitTrackingContext context, JDBCUsageRecordRepoMetadata metadata) throws SQLException {
+		int index = setRecordParameters(updateStatement, usageRecord, context);
+		updateStatement.setLong(index++, metadata.usageId());
+		updateStatement.setLong(index, metadata.loadedUnits());
 
-		ZonedDateTime startTime = usageRecord.startTime();
-		updateStatement.setTimestamp(index++, (startTime != null)
-				? Timestamp.from(startTime.toInstant())
-				: null);
-
-		ZonedDateTime endTime = usageRecord.endTime();
-		updateStatement.setTimestamp(index++, (endTime != null)
-				? Timestamp.from(endTime.toInstant())
-				: null);
-
-		updateStatement.setLong(index++, usageRecord.units());
-
-		ZonedDateTime expirationDate = usageRecord.expirationDate();
-		updateStatement.setTimestamp(index++, (expirationDate != null)
-				? Timestamp.from(expirationDate.toInstant())
-				: null);
-
-		updateStatement.setLong(index, usageId);
-
-		updateStatement.addBatch();
+		if (updateStatement.executeUpdate() == 0) {
+			throw new UsageConflictException("Usage of limit " + usageRecord.limitId() + " was modified by another request");
+		}
 	}
 
 	private void insertUsageRecord(PreparedStatement insertStatement, UsageRecord usageRecord,
 			LimitTrackingContext context) throws SQLException {
-		insertStatement.clearParameters();
-		int index = 1;
-		insertStatement.setString(index++, context.getFeatureRef().featureId());
-		insertStatement.setString(index++, context.getFeatureRef().productId());
-		insertStatement.setString(index++, context.getUserGrouping().getId());
-		insertStatement.setString(index++, usageRecord.limitId());
-
-		ZonedDateTime startTime = usageRecord.startTime();
-		insertStatement.setTimestamp(index++, (startTime != null)
-				? Timestamp.from(startTime.toInstant())
-				: null);
-
-		ZonedDateTime endTime = usageRecord.endTime();
-		insertStatement.setTimestamp(index++, (endTime != null)
-				? Timestamp.from(endTime.toInstant())
-				: null);
-
-		insertStatement.setLong(index++, usageRecord.units());
-
-		ZonedDateTime expirationDate = usageRecord.expirationDate();
-		insertStatement.setTimestamp(index, (expirationDate != null)
-				? Timestamp.from(expirationDate.toInstant())
-				: null);
-
-		insertStatement.addBatch();
+		setRecordParameters(insertStatement, usageRecord, context);
+		insertStatement.executeUpdate();
 	}
 
-	private long findRecordId(Connection connection, UsageRecord usageRecord,
+	private int setRecordParameters(PreparedStatement statement, UsageRecord usageRecord,
 			LimitTrackingContext context) throws SQLException {
-		StringBuilder query = new StringBuilder("SELECT usage_id FROM ").append(getFullTableName())
-				.append(" WHERE limit_id = ?");
+		int index = 1;
+		statement.setString(index++, context.getFeatureRef().featureId());
+		statement.setString(index++, context.getFeatureRef().productId());
+		statement.setString(index++, context.getUserGrouping().getId());
+		statement.setString(index++, usageRecord.limitId());
+		statement.setTimestamp(index++, toTimestamp(usageRecord.startTime()));
+		statement.setLong(index++, toWindowKey(usageRecord.startTime()));
+		statement.setTimestamp(index++, toTimestamp(usageRecord.endTime()));
+		statement.setLong(index++, usageRecord.units());
+		statement.setTimestamp(index++, toTimestamp(usageRecord.expirationDate()));
+		return index;
+	}
 
-		List<Object> params = new ArrayList<>();
-		params.add(usageRecord.limitId());
+	private static Timestamp toTimestamp(ZonedDateTime dateTime) {
+		return (dateTime != null) ? Timestamp.from(dateTime.toInstant()) : null;
+	}
 
-		ZonedDateTime startTime = usageRecord.startTime();
-		if (startTime != null) {
-			query.append(" AND window_start = ?");
-			params.add(Timestamp.from(startTime.toInstant()));
-		}
-		else {
-			query.append(" AND window_start IS NULL");
-		}
-		query.append(" AND feature_id = ? AND product_id = ? AND user_grouping = ?");
-		params.add(context.getFeatureRef().featureId());
-		params.add(context.getFeatureRef().productId());
-		params.add(context.getUserGrouping().getId());
+	// Identifies the window in the unique constraint, which doesn't work with the null window_start of limits without window
+	private static long toWindowKey(ZonedDateTime windowStart) {
+		return (windowStart != null) ? windowStart.toEpochSecond() : NO_WINDOW_KEY;
+	}
 
-		try (PreparedStatement statement = connection.prepareStatement(query.toString())) {
-			setParameters(statement, params);
-			try (ResultSet resultSet = statement.executeQuery()) {
-				if (resultSet.next()) {
-					return resultSet.getLong("usage_id");
-				}
-			}
+	// A record without metadata may replace one that was loaded, but that did not match the current window :
+	// for instance, when the periodicity of the limit has changed
+	private Optional<JDBCUsageRecordRepoMetadata> findLoadedMetadata(UsageRecord usageRecord, LimitTrackingContext context) {
+		if (usageRecord.repoMetadata() instanceof JDBCUsageRecordRepoMetadata metadata) {
+			return Optional.of(metadata);
 		}
-		return -1;
+		return context.getCurrentUsageRecords().stream()
+				.filter(loaded -> usageRecord.limitId().equals(loaded.limitId())
+						&& toWindowKey(usageRecord.startTime()) == toWindowKey(loaded.startTime()))
+				.map(UsageRecord::repoMetadata)
+				.filter(JDBCUsageRecordRepoMetadata.class::isInstance)
+				.map(JDBCUsageRecordRepoMetadata.class::cast)
+				.findFirst();
 	}
 
 	private void processUsageRecordUpdates(Connection connection, List<UsageRecord> usageRecords,
 			LimitTrackingContext context) throws SQLException {
+		// The condition on units detects the updates made by other requests since the record was loaded
 		String updateQuery = "UPDATE " + getFullTableName()
 				+ " SET feature_id = ?, product_id = ?, user_grouping = ?, limit_id = ?, "
-				+ "window_start = ?, window_end = ?, units = ?, expiration_date = ? WHERE usage_id = ?";
+				+ "window_start = ?, window_key = ?, window_end = ?, units = ?, expiration_date = ? "
+				+ "WHERE usage_id = ? AND units = ?";
 
 		String insertQuery = "INSERT INTO " + getFullTableName()
-				+ " (feature_id, product_id, user_grouping, limit_id, window_start, window_end, units, expiration_date) "
-				+ "VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
+				+ " (feature_id, product_id, user_grouping, limit_id, window_start, window_key, window_end, units, expiration_date) "
+				+ "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
-		try (PreparedStatement updateStatement = connection.prepareStatement(updateQuery);
-				PreparedStatement insertStatement = connection.prepareStatement(insertQuery,
-						Statement.RETURN_GENERATED_KEYS)) {
+		try (PreparedStatement updateStatement = connection.prepareStatement(updateQuery); //NOSONAR
+				PreparedStatement insertStatement = connection.prepareStatement(insertQuery)) { //NOSONAR
 
 			for (UsageRecord usageRecord : usageRecords) {
 				if (usageRecord.limitId() == null) {
 					LOGGER.warning("UsageRecord with null limitId encountered. Skipping.");
 					continue;
 				}
+				validateDates(usageRecord);
 
-				if (usageRecord.startTime() != null && usageRecord.endTime() != null
-						&& usageRecord.endTime().isBefore(usageRecord.startTime())) {
-					throw new IllegalArgumentException("endTime cannot be before startTime in UsageRecord");
-				}
-				if (usageRecord.expirationDate() != null) {
-					if (usageRecord.startTime() != null
-							&& usageRecord.expirationDate().isBefore(usageRecord.startTime())) {
-						throw new IllegalArgumentException("expirationDate cannot be before startTime in UsageRecord");
-					}
-					if (usageRecord.endTime() != null
-							&& usageRecord.expirationDate().isBefore(usageRecord.endTime())) {
-						throw new IllegalArgumentException("expirationDate cannot be before endTime in UsageRecord");
-					}
-				}
-
-				JDBCUsageRecordRepoMetadata metadata = (JDBCUsageRecordRepoMetadata) usageRecord.repoMetadata();
-				long usageId = (metadata != null) ? metadata.usageId() : -1;
-
-				if (usageId != -1) {
-					updateUsageRecord(updateStatement, usageRecord, context, usageId);
+				Optional<JDBCUsageRecordRepoMetadata> metadata = findLoadedMetadata(usageRecord, context);
+				if (metadata.isPresent()) {
+					updateUsageRecord(updateStatement, usageRecord, context, metadata.get());
 				}
 				else {
-					usageId = findRecordId(connection, usageRecord, context);
-					if (usageId != -1) {
-						updateUsageRecord(updateStatement, usageRecord, context, usageId);
-					}
-					else {
-						insertUsageRecord(insertStatement, usageRecord, context);
-					}
+					insertUsageRecord(insertStatement, usageRecord, context);
 				}
 			}
-
-			updateStatement.executeBatch();
-			insertStatement.executeBatch();
 		}
 	}
 
-	@Override
-	public void updateUsageRecords(LimitTrackingContext context) {
-		try (Connection connection = dataSource.getConnection()) {
-			performUpdatesInTransaction(connection, context);
+	private void validateDates(UsageRecord usageRecord) {
+		if (usageRecord.startTime() != null && usageRecord.endTime() != null
+				&& usageRecord.endTime().isBefore(usageRecord.startTime())) {
+			throw new IllegalArgumentException("endTime cannot be before startTime in UsageRecord");
 		}
-		catch (SQLException ex) {
-			throw new UsageRepositoryException("Error updating usage records", ex);
+		if (usageRecord.expirationDate() != null) {
+			if (usageRecord.startTime() != null
+					&& usageRecord.expirationDate().isBefore(usageRecord.startTime())) {
+				throw new IllegalArgumentException("expirationDate cannot be before startTime in UsageRecord");
+			}
+			if (usageRecord.endTime() != null
+					&& usageRecord.expirationDate().isBefore(usageRecord.endTime())) {
+				throw new IllegalArgumentException("expirationDate cannot be before endTime in UsageRecord");
+			}
 		}
+	}
+
+	private static boolean isConflict(SQLException exception) {
+		String sqlState = exception.getSQLState();
+		if (sqlState == null) {
+			return false;
+		}
+		int errorCode = exception.getErrorCode();
+		// Unique constraint violation : 23505 for PostgreSQL and H2, 23000 with a specific code for MySQL and SQL Server
+		boolean duplicateRecord = "23505".equals(sqlState)
+				|| ("23000".equals(sqlState) && (errorCode == 1062 || errorCode == 2627 || errorCode == 2601));
+		// Class 40 : transaction rolled back by the database (deadlock, serialization failure)
+		return duplicateRecord || sqlState.startsWith("40");
 	}
 
 	private void performUpdatesInTransaction(Connection connection, LimitTrackingContext context)
@@ -333,7 +306,14 @@ public class JDBCUsageRepository implements UsageRepository {
 		}
 		catch (SQLException ex) {
 			connection.rollback();
+			if (isConflict(ex)) {
+				throw new UsageConflictException("Usage was modified by another request", ex);
+			}
 			throw new UsageRepositoryException("Failed to update/insert usage records", ex);
+		}
+		catch (RuntimeException ex) {
+			connection.rollback();
+			throw ex;
 		}
 		finally {
 			try {
@@ -347,7 +327,7 @@ public class JDBCUsageRepository implements UsageRepository {
 
 	private void deleteRecords(Connection connection, ZonedDateTime expirationDate) throws SQLException {
 		String deleteQuery = "DELETE FROM " + getFullTableName() + " WHERE expiration_date <= ?";
-		try (PreparedStatement statement = connection.prepareStatement(deleteQuery)) {
+		try (PreparedStatement statement = connection.prepareStatement(deleteQuery)) { //NOSONAR
 			statement.setTimestamp(1, Timestamp.from(expirationDate.toInstant()));
 			statement.executeUpdate();
 		}

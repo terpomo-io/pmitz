@@ -37,6 +37,7 @@ import io.terpomo.pmitz.limits.usage.repository.impl.JDBCUsageRecordRepoMetadata
 import io.terpomo.pmitz.limits.usage.repository.impl.JDBCUsageRepository;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 
 
 class JDBCUsageRepositoryTests {
@@ -56,21 +57,23 @@ class JDBCUsageRepositoryTests {
 				Statement stmt = conn.createStatement()) {
 
 			stmt.execute("CREATE SCHEMA IF NOT EXISTS " + CUSTOM_SCHEMA);
-			stmt.execute("CREATE TABLE " + CUSTOM_SCHEMA + ".\"Usage\" (" +
+			stmt.execute("CREATE TABLE " + CUSTOM_SCHEMA + ".usage (" +
 					"usage_id serial PRIMARY KEY, " +
 					"feature_id varchar, " +
 					"product_id varchar, " +
 					"user_grouping varchar, " +
 					"limit_id varchar, " +
 					"window_start TIMESTAMP, " +
+					"window_key BIGINT NOT NULL, " +
 					"window_end TIMESTAMP, " +
 					"units integer, " +
 					"expiration_date TIMESTAMP, " +
-					"updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP" +
+					"updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, " +
+					"UNIQUE (product_id, feature_id, limit_id, user_grouping, window_key)" +
 					");");
 		}
 
-		repository = new JDBCUsageRepository(dataSource, CUSTOM_SCHEMA, "\"Usage\"");
+		repository = new JDBCUsageRepository(dataSource, CUSTOM_SCHEMA, "usage");
 	}
 
 	@AfterEach
@@ -78,12 +81,12 @@ class JDBCUsageRepositoryTests {
 		try (Connection conn = dataSource.getConnection();
 				Statement stmt = conn.createStatement()) {
 
-			stmt.execute("DROP TABLE IF EXISTS " + CUSTOM_SCHEMA + ".\"Usage\";");
+			stmt.execute("DROP TABLE IF EXISTS " + CUSTOM_SCHEMA + ".usage;");
 		}
 	}
 
 	@Test
-	void testLoadUsageDataWithDifferentValues() throws Exception {
+	void testLoadUsageDataWithDifferentValues() {
 		ZonedDateTime fixedTime = ZonedDateTime.now().truncatedTo(ChronoUnit.SECONDS);
 		UsageRecord newRecord = new UsageRecord(null, "limit2", fixedTime.minusDays(15),
 				fixedTime.minusDays(5), 200L, fixedTime.plusMonths(2));
@@ -102,11 +105,11 @@ class JDBCUsageRepositoryTests {
 
 		List<UsageRecord> records = context.getCurrentUsageRecords();
 		assertThat(records).hasSize(1);
-		UsageRecord record = records.get(0);
-		assertThat(record.limitId()).isEqualTo("limit2");
-		assertThat(record.startTime()).isEqualTo(fixedTime.minusDays(15));
-		assertThat(record.endTime()).isEqualTo(fixedTime.minusDays(5));
-		assertThat(record.units()).isEqualTo(200L);
+		UsageRecord usageRecord = records.get(0);
+		assertThat(usageRecord.limitId()).isEqualTo("limit2");
+		assertThat(usageRecord.startTime()).isEqualTo(fixedTime.minusDays(15));
+		assertThat(usageRecord.endTime()).isEqualTo(fixedTime.minusDays(5));
+		assertThat(usageRecord.units()).isEqualTo(200L);
 	}
 
 	@Test
@@ -127,7 +130,7 @@ class JDBCUsageRepositoryTests {
 
 		checkInsertedRecord(now.minusDays(40), now.minusDays(20));
 
-		UsageRecord updatedRecord = new UsageRecord(new JDBCUsageRecordRepoMetadata(1L, now),
+		UsageRecord updatedRecord = new UsageRecord(new JDBCUsageRecordRepoMetadata(1L, 300L),
 				"limit3", now.minusDays(35), now.minusDays(15), 350L, now.plusMonths(4));
 
 		context = new LimitTrackingContext(featureRef, user, List.of(criteria));
@@ -164,7 +167,7 @@ class JDBCUsageRepositoryTests {
 	}
 
 	@Test
-	void testLoadUsageDataWithMultipleRecords() throws Exception {
+	void testLoadUsageDataWithMultipleRecords() {
 		ZonedDateTime time = ZonedDateTime.now().truncatedTo(ChronoUnit.SECONDS).withZoneSameInstant(ZoneId.of("UTC"));
 
 		UsageRecord newRecord1 = new UsageRecord(null, "limit4", time.minusDays(60),
@@ -188,7 +191,7 @@ class JDBCUsageRepositoryTests {
 	}
 
 	private void testFilteringLogic(ZonedDateTime startDate, ZonedDateTime endDate,
-			int expectedRecordCount) throws Exception {
+			int expectedRecordCount) {
 		ZonedDateTime normalizedStartDate = startDate.isBefore(endDate) ? startDate : endDate;
 		ZonedDateTime normalizedEndDate = startDate.isBefore(endDate) ? endDate : startDate;
 
@@ -202,8 +205,8 @@ class JDBCUsageRepositoryTests {
 
 		List<UsageRecord> records = context.getCurrentUsageRecords();
 		assertThat(records).hasSize(expectedRecordCount);
-		for (UsageRecord record : records) {
-			assertThat(record.startTime()).isBetween(normalizedStartDate, normalizedEndDate);
+		for (UsageRecord usageRecord : records) {
+			assertThat(usageRecord.startTime()).isBetween(normalizedStartDate, normalizedEndDate);
 		}
 	}
 
@@ -227,7 +230,7 @@ class JDBCUsageRepositoryTests {
 	}
 
 	@Test
-	void testTimezoneConversions() throws Exception {
+	void testTimezoneConversions() {
 		ZoneId vancouverTimeZone = ZoneId.of("America/Vancouver");
 		ZonedDateTime windowStartVancouver = ZonedDateTime.of(2024, 10, 8, 17, 15, 34, 0, vancouverTimeZone);
 		ZonedDateTime windowEndVancouver = windowStartVancouver.plusHours(1);
@@ -254,5 +257,48 @@ class JDBCUsageRepositoryTests {
 		ZonedDateTime expectedEndUTC = windowEndVancouver.withZoneSameInstant(ZoneOffset.UTC);
 		assertThat(insertedRecord.startTime()).isEqualTo(expectedStartUTC);
 		assertThat(insertedRecord.endTime()).isEqualTo(expectedEndUTC);
+	}
+
+	@Test
+	void simultaneousRequestsShouldNotLoseUsageNorExceedLimit() throws Exception {
+		ConcurrentUsageScenario.verifyNoUsageIsLost(dataSource, repository);
+	}
+
+	@Test
+	void updateShouldFailAndSaveNothingWhenRecordWasModifiedSinceLoaded() {
+		LimitTrackingContext first = loadContext();
+		first.addUpdatedUsageRecords(List.of(new UsageRecord("limit6", null, null, 5L, null)));
+		repository.updateUsageRecords(first);
+
+		LimitTrackingContext second = loadContext();
+		LimitTrackingContext stale = loadContext();
+		second.addUpdatedUsageRecords(List.of(UsageRecord.updage(second.getCurrentUsageRecords().get(0), 6L, null)));
+		repository.updateUsageRecords(second);
+
+		stale.addUpdatedUsageRecords(List.of(new UsageRecord("otherLimit", null, null, 1L, null),
+				UsageRecord.updage(stale.getCurrentUsageRecords().get(0), 7L, null)));
+		assertThatExceptionOfType(UsageConflictException.class).isThrownBy(() -> repository.updateUsageRecords(stale));
+
+		assertThat(loadContext().getCurrentUsageRecords()).extracting(UsageRecord::units).containsExactly(6L);
+	}
+
+	@Test
+	void insertShouldFailWhenRecordWasCreatedSinceLoaded() {
+		LimitTrackingContext first = loadContext();
+		LimitTrackingContext second = loadContext();
+		first.addUpdatedUsageRecords(List.of(new UsageRecord("limit6", null, null, 5L, null)));
+		repository.updateUsageRecords(first);
+
+		second.addUpdatedUsageRecords(List.of(new UsageRecord("limit6", null, null, 1L, null)));
+		assertThatExceptionOfType(UsageConflictException.class).isThrownBy(() -> repository.updateUsageRecords(second));
+
+		assertThat(loadContext().getCurrentUsageRecords()).extracting(UsageRecord::units).containsExactly(5L);
+	}
+
+	private LimitTrackingContext loadContext() {
+		LimitTrackingContext context = new LimitTrackingContext(new FeatureRef("product6", "feature6"), new IndividualUser("user6"),
+				List.of(new RecordSearchCriteria("limit6", null, null), new RecordSearchCriteria("otherLimit", null, null)));
+		repository.loadUsageData(context);
+		return context;
 	}
 }

@@ -46,6 +46,7 @@ import io.terpomo.pmitz.limits.LimitRuleResolver;
 import io.terpomo.pmitz.limits.LimitVerificationStrategy;
 import io.terpomo.pmitz.limits.LimitVerificationStrategyResolver;
 import io.terpomo.pmitz.limits.usage.repository.LimitTrackingContext;
+import io.terpomo.pmitz.limits.usage.repository.UsageConflictException;
 import io.terpomo.pmitz.limits.usage.repository.UsageRepository;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -228,6 +229,34 @@ class LimitVerifierImplTests {
 		var additionalUnits = Collections.singletonMap("MAX_FILES", -1L);
 		assertThatExceptionOfType(IllegalArgumentException.class).isThrownBy(() -> limitVerifier.reduceFeatureUsage(featureRef, userGrouping, additionalUnits));
 
+	}
+
+	@Test
+	void recordUsageShouldReloadUsageAndRetryWhenConflict() {
+		initRetryMocks();
+		doThrow(new UsageConflictException("conflict")).doNothing().when(usageRepo).updateUsageRecords(any());
+
+		limitVerifier.recordFeatureUsage(featureRef, userGrouping, Collections.singletonMap("MAX_FILES", 2L));
+
+		verify(usageRepo, times(2)).loadUsageData(contextArgCaptor.capture());
+		assertThat(contextArgCaptor.getAllValues().get(0)).isNotSameAs(contextArgCaptor.getAllValues().get(1));
+		verify(limitVerificationStrategy, times(2)).recordFeatureUsage(any(), eq(limitRule), eq(2L));
+		verify(usageRepo, times(2)).updateUsageRecords(any());
+	}
+
+	@Test
+	void recordUsageShouldThrowConflictWhenAllAttemptsFail() {
+		initRetryMocks();
+		doThrow(new UsageConflictException("conflict")).when(usageRepo).updateUsageRecords(any());
+		var units = Collections.singletonMap("MAX_FILES", 2L);
+
+		assertThatExceptionOfType(UsageConflictException.class)
+				.isThrownBy(() -> limitVerifier.recordFeatureUsage(featureRef, userGrouping, units));
+	}
+
+	private void initRetryMocks() {
+		when(limitRuleResolver.resolveLimitRule(product, featureRef, "MAX_FILES", userGrouping)).thenReturn(Optional.of(limitRule));
+		when(limitVerificationStrategyResolver.resolveLimitVerificationStrategy(limitRule)).thenReturn(limitVerificationStrategy);
 	}
 
 	private void initMocks() {
